@@ -1,0 +1,36 @@
+# Registros generados al ejecutar el sistema localmente.
+logs/
+*.log
+npm-debug.log*
+
+# Dependencias y artefactos compilados (respaldo global).
+node_modules/
+**/node_modules/
+backend/dist/
+backend/build/
+backend/coverage/
+backend/uploads/
+frontend/.next/
+frontend/out/
+frontend/build/
+*.tsbuildinfo
+
+# Variables de entorno locales (se conservan las plantillas .env.example).
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+
+# Archivos temporales y del sistema operativo.
+.DS_Store
+Thumbs.db
+.tmp/
+.temp/
+
+# Configuración local generada por Vercel CLI.
+.vercel/
+**/.vercel/
+
+# Estado local del proyecto enlazado por Supabase CLI.
+supabase/.temp/

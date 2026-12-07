@@ -1,0 +1,73 @@
+# AGENTS.md
+
+Guidance for OpenCode sessions. User-facing docs are in Spanish: `README.md` and `INSTALACION_PC_SIN_DOCKER.md`. `backend/README.md` and `frontend/README.md` are stock framework boilerplate, not project docs. If docs conflict with `package.json`, scripts, or `backend/.env.example`, trust the executable source.
+
+## Repository shape
+
+- No root `package.json` or workspace. `backend/` and `frontend/` are independent npm projects; `cd` into one before running npm.
+- `backend/`: NestJS 11 + TypeORM + PostgreSQL. Feature folders are `src/<domain>/` with controller, service, module, DTOs, and entities. The API is under `/api` on port 3000.
+- `frontend/`: Next.js 16.3.8 App Router + React 19. Pages live at `src/app/<route>/page.tsx` and are mostly `"use client"`; the shared HTTP client is `src/services/api.ts`; the shared shell is `src/components/layout/CourtFlowShell.tsx`.
+- Styling is Bootstrap 5 + CSS Modules and `lucide-react`; there is no Tailwind.
+- The real schema is raw SQL in `backend/db/`; TypeORM `synchronize` is disabled.
+
+## Commands
+
+Backend (`cd backend`):
+
+- `npm ci` — use the lockfile; do not use `npm install`.
+- `npm run build` — `nest build`.
+- `npm run start:dev` — API at `http://localhost:3000/api`.
+- `npm run start:prod` — runs compiled `dist/main`.
+- `npm run lint` — oxlint (not ESLint); `npm run format` — Prettier.
+- `npm test -- --runInBand` — Jest unit tests.
+- `npm test -- src/users/users.service.spec.ts --runInBand` — one spec.
+- `npm run test:e2e` — boots `AppModule`, so it needs `backend/.env` and a reachable PostgreSQL.
+- Smoke check: `GET http://localhost:3000/api/` returns `Hello World!`.
+
+Frontend (`cd frontend`):
+
+- `npm ci`
+- `npm run lint` — ESLint.
+- `npm run build` — `next build --webpack`. Keep Webpack; production scripts expect this build.
+- `npm run dev -- -p 3001` — **must use port 3001**; plain `npm run dev` collides with the API on 3000.
+- `npm run start -- -p 3001`
+- No frontend test runner is configured.
+
+## Local setup and database
+
+- Copy `backend/.env.example` to `backend/.env` (gitignored). For local PostgreSQL, remove/comment `DATABASE_URL` and set `DB_SSL=false`; a leftover `DATABASE_URL` takes precedence over `DB_HOST`/`DB_PORT`, and `DB_SSL=true` forces TLS.
+- Node 24 is required by the `.ps1` launchers, even though Next.js allows older Node.
+- PostgreSQL 16, database `canchas_db`. Apply in order:
+  1. `backend/db/init/001_schema.sql` — creates the 12 tables.
+  2. `backend/db/seed/001_demo_data.sql`.
+  3. `backend/db/migrations/002_payment_deadline.sql`, `003_users_soft_delete.sql`, `004_reservation_workflow.sql`.
+- Migration `004` must run after the seed. SQL migrations are idempotent; never rerun the general seed over an existing database.
+- Keep `DB_SYNCHRONIZE=false` and `DB_MIGRATIONS_RUN=false`; the schema is not managed by TypeORM migrations.
+- Synthetic demo accounts (`admin@canchas.local`, `empleado@canchas.local`, `cliente@canchas.local`, plus `.demo2` variants) all use `Demo1234!`. The 34 legacy accounts in `USUARIOS_DEMO.txt` have unrecoverable bcrypt hashes.
+- Windows flow: `instalar_dependencias.bat` once, then `iniciar_sistema.bat`; `abrir_backend.ps1` / `abrir_frontend.ps1` are the manual launchers. `liberar_puertos.ps1` only stops this project's Node processes on ports 3000–3003. Do not introduce Docker.
+
+## API, auth, and data conventions
+
+- Global prefix comes from `API_PREFIX` (default `api`). Changing it also requires changing `NEXT_PUBLIC_API_URL`.
+- Global `ValidationPipe` uses `whitelist` + `forbidNonWhitelisted`: any extra body property returns 400, so DTOs must include every accepted field.
+- Auth lives in `src/users/`; `src/auth/auth.module.ts` is only wiring. Use `JwtAuthGuard` + `@Roles(...)` with roles `CLIENTE`, `EMPLEADO`, `ADMINISTRADOR`. `password_hash` is hidden by `@Exclude` + `ClassSerializerInterceptor`; keep that pattern for other secrets.
+- Reservation APIs are duplicated on purpose: legacy `/api/reserva` and current `/api/reservas`. Receipt upload is `/api/reservas/:id/comprobante`, declared in the pago module to avoid a module cycle. Preserve both contracts unless the task explicitly removes legacy.
+- Newer endpoints return camelCase JSON; older ones may return snake_case. The frontend adapters in `src/services/api.ts` accept both. Route new calls through that file instead of adding raw `fetch` calls.
+- Business dates and time zones use `BUSINESS_TIMEZONE` (default `America/La_Paz`); do not rely on server-local date math.
+- Payments are simulated (`MOCK_PAYMENT_*`), not a real gateway. Receipts are stored under `backend/uploads/comprobantes`, or Supabase Storage / PostgreSQL when configured. Uploads are hard-capped at 0.75 MB in `backend/src/pago/comprobante-upload.util.ts`, regardless of the documented `MAX_UPLOAD_MB`.
+
+## Frontend gotchas
+
+- Next.js 16.3.8 has breaking changes vs. older training data. `frontend/AGENTS.md` is auto-generated by `next dev`; keep it, and after `npm ci` read the relevant guide in `frontend/node_modules/next/dist/docs/` before changing App Router code.
+- `NEXT_PUBLIC_API_URL` is baked in at build time (default `http://localhost:3000/api`). Changing it requires a rebuild, not just a restart.
+- Auth is client-side only: token in `localStorage.access_token` (legacy key `token`), user JSON in `localStorage.usuario`. There is no middleware route guard; pages and `CourtFlowShell` redirect or hide navigation themselves.
+- Adding a user-visible page usually requires updating both `src/app/portal/page.tsx` and the role menus in `CourtFlowShell.tsx`.
+- `next.config.ts` only allows `next/image` remote images from the configured Supabase host; add hosts there before using `next/image`.
+- `main.ts` switches to a Vercel serverless handler when `VERCEL` is set. Production supports pooled `DATABASE_URL` + `DB_SSL=true` and optional Supabase Storage; there is no `vercel.json` in the repo.
+- There is no CI build/test job (only `.github/workflows/sync-upstream.yml`), so run build/lint/tests locally before claiming completion.
+
+## References
+
+- Reservation requirements/spec: `ESPECIFICACION_IMPLEMENTACION_MODULO_RESERVAS.txt`.
+- Payment demo flow: `docs/GUIA_EXPOSICION_MODULO_PAGOS.md`.
+- Full Windows install/troubleshooting: `INSTALACION_PC_SIN_DOCKER.md`.
